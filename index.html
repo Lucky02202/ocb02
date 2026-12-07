@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clipboard</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📋</text></svg>">
+<style>
+  :root {
+    --bg: #f6f5f1; --panel: #ffffff; --ink: #1d1d1b; --muted: #6f6e68;
+    --line: #e4e2da; --accent: #2f6f5e; --accent-ink: #ffffff; --danger: #b3412f;
+    --shadow: 0 1px 2px rgba(0,0,0,.05), 0 6px 20px rgba(0,0,0,.05);
+  }
+  :root[data-theme="dark"] {
+    --bg: #131413; --panel: #1c1d1c; --ink: #ecebe6; --muted: #9a998f;
+    --line: #2b2d2b; --accent: #6fc2a8; --accent-ink: #0f1a16; --danger: #e07a66;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 20px rgba(0,0,0,.3);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg); color: var(--ink);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    min-height: 100vh;
+  }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 28px 18px 80px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -.01em; }
+  h1 span { color: var(--muted); font-weight: 400; font-size: 13px; margin-left: 8px; }
+  button {
+    font: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--panel);
+    color: var(--ink); padding: 7px 12px; border-radius: 8px; transition: transform .05s, border-color .15s;
+  }
+  button:hover { border-color: var(--accent); }
+  button:active { transform: translateY(1px); }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  button.danger:hover { border-color: var(--danger); color: var(--danger); }
+  button.ghost { background: transparent; }
+  button.sm { padding: 4px 9px; font-size: 13px; }
+
+  .composer {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+    box-shadow: var(--shadow); padding: 14px;
+  }
+  textarea {
+    width: 100%; min-height: 90px; resize: vertical; border: none; outline: none;
+    background: transparent; color: var(--ink); font: inherit; padding: 4px;
+  }
+  .composer-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+  .composer-row .hint { color: var(--muted); font-size: 13px; margin-right: auto; }
+
+  .toolbar { display: flex; gap: 8px; align-items: center; margin: 22px 0 14px; flex-wrap: wrap; }
+  .toolbar input[type=search] {
+    flex: 1; min-width: 160px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--panel); color: var(--ink); font: inherit; outline: none;
+  }
+  .toolbar input[type=search]:focus { border-color: var(--accent); }
+  .count { color: var(--muted); font-size: 13px; }
+
+  .grid { columns: 2 300px; column-gap: 14px; }
+  .card {
+    break-inside: avoid; background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    margin: 0 0 14px; overflow: hidden; box-shadow: var(--shadow);
+  }
+  .card.pinned { border-color: var(--accent); }
+  .card .body { padding: 12px 14px; white-space: pre-wrap; word-break: break-word; max-height: 260px; overflow: auto; }
+  .card .body a { color: var(--accent); }
+  .card img { display: block; width: 100%; height: auto; cursor: zoom-in; background: repeating-conic-gradient(#8881 0 25%, transparent 0 50%) 0 0/16px 16px; }
+  .card .meta { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+  .card .meta .when { color: var(--muted); font-size: 12px; margin-right: auto; }
+
+  .empty { text-align: center; color: var(--muted); padding: 60px 10px; border: 2px dashed var(--line); border-radius: 14px; }
+  .empty b { display: block; color: var(--ink); font-size: 17px; margin-bottom: 4px; }
+  kbd { background: var(--panel); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 1px 6px; font-size: 12px; }
+
+  .drop {
+    position: fixed; inset: 0; background: rgba(47,111,94,.88); color: #fff; display: none;
+    align-items: center; justify-content: center; font-size: 26px; font-weight: 600; z-index: 50;
+    pointer-events: none;
+  }
+  body.dragging .drop { display: flex; }
+
+  .lightbox {
+    position: fixed; inset: 0; background: rgba(0,0,0,.88); display: none; align-items: center;
+    justify-content: center; z-index: 60; padding: 20px; cursor: zoom-out;
+  }
+  .lightbox.open { display: flex; }
+  .lightbox img { max-width: 100%; max-height: 100%; border-radius: 6px; }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 26px; transform: translate(-50%, 20px); opacity: 0;
+    background: var(--ink); color: var(--bg); padding: 9px 16px; border-radius: 999px;
+    font-size: 14px; transition: all .2s; z-index: 70; pointer-events: none;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  footer { color: var(--muted); font-size: 12.5px; margin-top: 30px; text-align: center; }
+</style>
+</head>
+<body>
+<div class="drop">Drop images or text files to add them</div>
+
+<div class="wrap">
+  <header>
+    <h1>📋 Clipboard<span>text &amp; images, saved in this browser</span></h1>
+    <button id="themeBtn" class="ghost" title="Toggle theme">◐</button>
+  </header>
+
+  <div class="composer">
+    <textarea id="input" placeholder="Type or paste text here — or press Ctrl/⌘+V anywhere on the page to paste an image or text…"></textarea>
+    <div class="composer-row">
+      <span class="hint"><kbd>Ctrl/⌘</kbd>+<kbd>Enter</kbd> to save · drag &amp; drop images anywhere</span>
+      <button id="fileBtn">Add images…</button>
+      <button id="pasteBtn" title="Read from your system clipboard">Paste from clipboard</button>
+      <button id="saveBtn" class="primary">Save</button>
+    </div>
+    <input id="file" type="file" accept="image/*" multiple hidden>
+  </div>
+
+  <div class="toolbar">
+    <input id="search" type="search" placeholder="Search text…">
+    <span class="count" id="count"></span>
+    <button id="exportBtn" class="sm">Export</button>
+    <button id="importBtn" class="sm">Import</button>
+    <button id="clearBtn" class="sm danger">Clear all</button>
+    <input id="importFile" type="file" accept="application/json" hidden>
+  </div>
+
+  <div id="list" class="grid"></div>
+  <div id="empty" class="empty" hidden>
+    <b>Nothing here yet</b>
+    Paste some text or an image with <kbd>Ctrl/⌘</kbd>+<kbd>V</kbd>, or drop a file onto this page.
+  </div>
+
+  <footer>Everything is stored locally in your browser (IndexedDB). Nothing is uploaded. Use Export to back up or move items to another device.</footer>
+</div>
+
+<div class="lightbox" id="lightbox"><img alt=""></div>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* ---------- tiny helpers ---------- */
+  const $ = (s) => document.querySelector(s);
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const toastEl = $('#toast');
+  let toastTimer;
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1800);
+  }
+  function timeAgo(ts) {
+    const s = Math.floor((Date.now() - ts) / 1000);
+    if (s < 60) return 'just now';
+    if (s < 3600) return Math.floor(s / 60) + ' min ago';
+    if (s < 86400) return Math.floor(s / 3600) + ' h ago';
+    return new Date(ts).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+
+  /* ---------- IndexedDB ---------- */
+  const DB_NAME = 'online-clipboard', STORE = 'items';
+  let dbp;
+  function db() {
+    if (!dbp) dbp = new Promise((res, rej) => {
+      const r = indexedDB.open(DB_NAME, 1);
+      r.onupgradeneeded = () => r.result.createObjectStore(STORE, { keyPath: 'id' });
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    });
+    return dbp;
+  }
+  async function tx(mode, fn) {
+    const d = await db();
+    return new Promise((res, rej) => {
+      const t = d.transaction(STORE, mode);
+      const out = fn(t.objectStore(STORE));
+      t.oncomplete = () => res(out && out.result !== undefined ? out.result : undefined);
+      t.onerror = () => rej(t.error);
+    });
+  }
+  const putItem = (it) => tx('readwrite', (s) => s.put(it));
+  const delItem = (id) => tx('readwrite', (s) => s.delete(id));
+  const clearAll = () => tx('readwrite', (s) => s.clear());
+  const getAll = () => tx('readonly', (s) => s.getAll());
+
+  /* ---------- adding items ---------- */
+  async function addText(text) {
+    text = (text || '').replace(/\s+$/, '');
+    if (!text.trim()) return false;
+    await putItem({ id: uid(), type: 'text', text, created: Date.now(), pinned: false });
+    return true;
+  }
+  async function addImage(blob, name) {
+    await putItem({ id: uid(), type: 'image', blob, name: name || 'image', created: Date.now(), pinned: false });
+  }
+  async function addFiles(files) {
+    let n = 0;
+    for (const f of files) {
+      if (f.type.startsWith('image/')) { await addImage(f, f.name); n++; }
+      else if (f.type.startsWith('text/') || /\.(txt|md|json|csv|log)$/i.test(f.name)) {
+        if (await addText(await f.text())) n++;
+      }
+    }
+    if (n) { toast(n === 1 ? 'Added' : `Added ${n} items`); render(); }
+    else toast('Nothing to add');
+  }
+
+  /* ---------- clipboard in/out ---------- */
+  async function toPng(blob) {
+    if (blob.type === 'image/png') return blob;
+    const bmp = await createImageBitmap(blob);
+    const c = document.createElement('canvas');
+    c.width = bmp.width; c.height = bmp.height;
+    c.getContext('2d').drawImage(bmp, 0, 0);
+    return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('convert failed'))), 'image/png'));
+  }
+  async function copyItem(it) {
+    try {
+      if (it.type === 'text') {
+        await navigator.clipboard.writeText(it.text);
+      } else {
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': await toPng(it.blob) })]);
+      }
+      toast('Copied to clipboard');
+    } catch (e) {
+      toast('Copy blocked by browser — try Download instead');
+    }
+  }
+  async function pasteFromSystem() {
+    try {
+      if (navigator.clipboard.read) {
+        const items = await navigator.clipboard.read();
+        let added = 0;
+        for (const ci of items) {
+          const imgType = ci.types.find((t) => t.startsWith('image/'));
+          if (imgType) { await addImage(await ci.getType(imgType), 'pasted-image'); added++; }
+          else if (ci.types.includes('text/plain')) {
+            if (await addText(await (await ci.getType('text/plain')).text())) added++;
+          }
+        }
+        if (added) { toast('Pasted'); render(); } else toast('Clipboard is empty');
+      } else {
+        if (await addText(await navigator.clipboard.readText())) { toast('Pasted'); render(); }
+      }
+    } catch (e) {
+      toast('Permission denied — press Ctrl/⌘+V instead');
+    }
+  }
+
+  // Global paste (works for images + text anywhere on page)
+  document.addEventListener('paste', async (e) => {
+    const cd = e.clipboardData;
+    if (!cd) return;
+    const imgs = [...cd.files].filter((f) => f.type.startsWith('image/'));
+    if (imgs.length) {
+      e.preventDefault();
+      for (const f of imgs) await addImage(f, f.name || 'pasted-image');
+      toast(imgs.length === 1 ? 'Image added' : `${imgs.length} images added`);
+      render();
+      return;
+    }
+    const tag = (e.target.tagName || '').toLowerCase();
+    if (tag === 'textarea' || tag === 'input') return; // let normal typing/paste happen
+    const text = cd.getData('text/plain');
+    if (text) {
+      e.preventDefault();
+      if (await addText(text)) { toast('Text added'); render(); }
+    }
+  });
+
+  /* ---------- drag & drop ---------- */
+  let dragDepth = 0;
+  window.addEventListener('dragenter', (e) => {
+    if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { dragDepth++; document.body.classList.add('dragging'); }
+  });
+  window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); } });
+  window.addEventListener('dragover', (e) => e.preventDefault());
+  window.addEventListener('drop', async (e) => {
+    e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging');
+    if (e.dataTransfer.files.length) await addFiles(e.dataTransfer.files);
+    else {
+      const t = e.dataTransfer.getData('text/plain');
+      if (t && await addText(t)) { toast('Text added'); render(); }
+    }
+  });
+
+  /* ---------- rendering ---------- */
+  const list = $('#list'), emptyEl = $('#empty'), countEl = $('#count');
+  let urls = [];
+
+  function linkify(text, parent) {
+    const re = /(https?:\/\/[^\s<>"']+)/g;
+    let last = 0, m;
+    while ((m = re.exec(text))) {
+      if (m.index > last) parent.append(text.slice(last, m.index));
+      let url = m[1], trail = '';
+      const t = url.match(/[.,;:!?)\]]+$/);
+      if (t) { trail = t[0]; url = url.slice(0, -trail.length); }
+      const a = document.createElement('a');
+      a.href = url; a.textContent = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      parent.append(a);
+      if (trail) parent.append(trail);
+      last = m.index + m[0].length;
+    }
+    if (last < text.length) parent.append(text.slice(last));
+  }
+
+  function btn(label, cls, fn, title) {
+    const b = document.createElement('button');
+    b.className = 'sm ' + (cls || '');
+    b.textContent = label;
+    if (title) b.title = title;
+    b.addEventListener('click', fn);
+    return b;
+  }
+
+  async function render() {
+    urls.forEach((u) => URL.revokeObjectURL(u)); urls = [];
+    const q = $('#search').value.trim().toLowerCase();
+    let items = await getAll();
+    const total = items.length;
+    items.sort((a, b) => (b.pinned - a.pinned) || (b.created - a.created));
+    if (q) items = items.filter((it) => (it.type === 'text' ? it.text : it.name || '').toLowerCase().includes(q));
+
+    list.replaceChildren();
+    emptyEl.hidden = total !== 0;
+    countEl.textContent = total ? (q ? `${items.length} of ${total}` : `${total} item${total > 1 ? 's' : ''}`) : '';
+
+    for (const it of items) {
+      const card = document.createElement('div');
+      card.className = 'card' + (it.pinned ? ' pinned' : '');
+
+      if (it.type === 'text') {
+        const body = document.createElement('div');
+        body.className = 'body';
+        linkify(it.text, body);
+        card.append(body);
+      } else {
+        const img = document.createElement('img');
+        const u = URL.createObjectURL(it.blob); urls.push(u);
+        img.src = u; img.alt = it.name || 'image'; img.loading = 'lazy';
+        img.addEventListener('click', () => openLightbox(u));
+        card.append(img);
+      }
+
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      const when = document.createElement('span');
+      when.className = 'when';
+      when.textContent = (it.pinned ? '📌 ' : '') + timeAgo(it.created);
+      meta.append(when);
+      meta.append(btn('Copy', 'primary', () => copyItem(it)));
+      if (it.type === 'image') {
+        meta.append(btn('Save', '', () => downloadBlob(it.blob, it.name || 'image')));
+      } else {
+        meta.append(btn('Edit', '', () => { $('#input').value = it.text; $('#input').focus(); editingId = it.id; toast('Editing — press Save to update'); }));
+      }
+      meta.append(btn(it.pinned ? 'Unpin' : 'Pin', '', async () => { it.pinned = !it.pinned; await putItem(it); render(); }));
+      meta.append(btn('✕', 'danger', async () => { await delItem(it.id); render(); }, 'Delete'));
+      card.append(meta);
+      list.append(card);
+    }
+  }
+
+  function downloadBlob(blob, name) {
+    const ext = (blob.type.split('/')[1] || 'png').replace('jpeg', 'jpg').replace('svg+xml', 'svg');
+    if (!/\.\w{2,4}$/.test(name)) name += '.' + ext;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+
+  /* ---------- lightbox ---------- */
+  const lb = $('#lightbox');
+  function openLightbox(src) { lb.querySelector('img').src = src; lb.classList.add('open'); }
+  lb.addEventListener('click', () => lb.classList.remove('open'));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') lb.classList.remove('open'); });
+
+  /* ---------- composer ---------- */
+  const input = $('#input');
+  let editingId = null;
+  async function saveInput() {
+    const text = input.value;
+    if (!text.trim()) { toast('Nothing to save'); return; }
+    if (editingId) {
+      const all = await getAll();
+      const it = all.find((x) => x.id === editingId);
+      if (it) { it.text = text.replace(/\s+$/, ''); await putItem(it); }
+      editingId = null;
+    } else {
+      await addText(text);
+    }
+    input.value = '';
+    toast('Saved');
+    render();
+  }
+  $('#saveBtn').addEventListener('click', saveInput);
+  input.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); saveInput(); } });
+  $('#pasteBtn').addEventListener('click', pasteFromSystem);
+  $('#fileBtn').addEventListener('click', () => $('#file').click());
+  $('#file').addEventListener('change', async (e) => { await addFiles(e.target.files); e.target.value = ''; });
+  $('#search').addEventListener('input', render);
+
+  /* ---------- export / import / clear ---------- */
+  const blobToDataURL = (b) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(b); });
+  $('#exportBtn').addEventListener('click', async () => {
+    const items = await getAll();
+    if (!items.length) { toast('Nothing to export'); return; }
+    const out = [];
+    for (const it of items) {
+      const o = { ...it };
+      if (it.blob) { o.data = await blobToDataURL(it.blob); delete o.blob; }
+      out.push(o);
+    }
+    const blob = new Blob([JSON.stringify({ version: 1, items: out })], { type: 'application/json' });
+    downloadBlob(blob, `clipboard-backup-${new Date().toISOString().slice(0, 10)}.json`);
+  });
+  $('#importBtn').addEventListener('click', () => $('#importFile').click());
+  $('#importFile').addEventListener('change', async (e) => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    try {
+      const data = JSON.parse(await f.text());
+      let n = 0;
+      for (const o of data.items || []) {
+        if (o.type === 'image' && o.data) {
+          const blob = await (await fetch(o.data)).blob();
+          await putItem({ id: uid(), type: 'image', blob, name: o.name, created: o.created || Date.now(), pinned: !!o.pinned }); n++;
+        } else if (o.type === 'text' && typeof o.text === 'string') {
+          await putItem({ id: uid(), type: 'text', text: o.text, created: o.created || Date.now(), pinned: !!o.pinned }); n++;
+        }
+      }
+      toast(`Imported ${n} items`); render();
+    } catch { toast('Not a valid backup file'); }
+  });
+  $('#clearBtn').addEventListener('click', async () => {
+    if (!(await getAll()).length) return;
+    if (confirm('Delete ALL saved items? This cannot be undone.')) { await clearAll(); render(); toast('Cleared'); }
+  });
+
+  /* ---------- theme ---------- */
+  const root = document.documentElement;
+  const saved = localStorage.getItem('clip-theme');
+  const dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+  root.dataset.theme = dark ? 'dark' : 'light';
+  $('#themeBtn').addEventListener('click', () => {
+    const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    root.dataset.theme = next;
+    try { localStorage.setItem('clip-theme', next); } catch {}
+  });
+
+  /* ---------- boot ---------- */
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  render();
+  setInterval(render, 60000); // refresh "x min ago"
+})();
+</script>
+</body>
+</html>

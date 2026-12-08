@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clipboard</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📋</text></svg>">
+<style>
+  :root {
+    --bg: #f6f5f1; --panel: #ffffff; --ink: #1d1d1b; --muted: #6f6e68;
+    --line: #e4e2da; --accent: #2f6f5e; --accent-ink: #ffffff; --danger: #b3412f;
+    --shadow: 0 1px 2px rgba(0,0,0,.05), 0 6px 20px rgba(0,0,0,.05);
+  }
+  :root[data-theme="dark"] {
+    --bg: #131413; --panel: #1c1d1c; --ink: #ecebe6; --muted: #9a998f;
+    --line: #2b2d2b; --accent: #6fc2a8; --accent-ink: #0f1a16; --danger: #e07a66;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 20px rgba(0,0,0,.3);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; min-height: 100vh; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 28px 18px 80px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -.01em; }
+  h1 span { color: var(--muted); font-weight: 400; font-size: 13px; margin-left: 8px; }
+  .hdr-actions { display: flex; gap: 8px; align-items: center; }
+  .sync { font-size: 12px; color: var(--muted); }
+  .sync i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); margin-right: 5px; }
+  .sync.busy i { background: #d9a441; }
+  .sync.err i { background: var(--danger); }
+  button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--panel); color: var(--ink); padding: 7px 12px; border-radius: 8px; transition: transform .05s, border-color .15s; }
+  button:hover { border-color: var(--accent); }
+  button:active { transform: translateY(1px); }
+  button:disabled { opacity: .5; cursor: default; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  button.danger:hover { border-color: var(--danger); color: var(--danger); }
+  button.ghost { background: transparent; }
+  button.sm { padding: 4px 9px; font-size: 13px; }
+
+  .composer { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); padding: 14px; }
+  textarea { width: 100%; min-height: 90px; resize: vertical; border: none; outline: none; background: transparent; color: var(--ink); font: inherit; padding: 4px; }
+  .composer-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+  .composer-row .hint { color: var(--muted); font-size: 13px; margin-right: auto; }
+
+  .toolbar { display: flex; gap: 8px; align-items: center; margin: 22px 0 14px; flex-wrap: wrap; }
+  .toolbar input[type=search] { flex: 1; min-width: 160px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font: inherit; outline: none; }
+  .toolbar input[type=search]:focus { border-color: var(--accent); }
+  .count { color: var(--muted); font-size: 13px; }
+
+  .grid { columns: 2 300px; column-gap: 14px; }
+  .card { break-inside: avoid; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; margin: 0 0 14px; overflow: hidden; box-shadow: var(--shadow); }
+  .card .body { padding: 12px 14px; white-space: pre-wrap; word-break: break-word; max-height: 260px; overflow: auto; }
+  .card .body a { color: var(--accent); }
+  .card .body.loading { color: var(--muted); }
+  .card img { display: block; width: 100%; height: auto; min-height: 60px; cursor: zoom-in; background: repeating-conic-gradient(#8881 0 25%, transparent 0 50%) 0 0/16px 16px; }
+  .card .meta { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+  .card .meta .when { color: var(--muted); font-size: 12px; margin-right: auto; }
+
+  .empty { text-align: center; color: var(--muted); padding: 60px 10px; border: 2px dashed var(--line); border-radius: 14px; }
+  .empty b { display: block; color: var(--ink); font-size: 17px; margin-bottom: 4px; }
+  kbd { background: var(--panel); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 1px 6px; font-size: 12px; }
+
+  .drop { position: fixed; inset: 0; background: rgba(47,111,94,.88); color: #fff; display: none; align-items: center; justify-content: center; font-size: 26px; font-weight: 600; z-index: 50; pointer-events: none; }
+  body.dragging .drop { display: flex; }
+  .lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.88); display: none; align-items: center; justify-content: center; z-index: 60; padding: 20px; cursor: zoom-out; }
+  .lightbox.open { display: flex; }
+  .lightbox img { max-width: 100%; max-height: 100%; border-radius: 6px; }
+  .toast { position: fixed; left: 50%; bottom: 26px; transform: translate(-50%, 20px); opacity: 0; background: var(--ink); color: var(--bg); padding: 9px 16px; border-radius: 999px; font-size: 14px; transition: all .2s; z-index: 90; pointer-events: none; }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  footer { color: var(--muted); font-size: 12.5px; margin-top: 30px; text-align: center; }
+
+  .gate { position: fixed; inset: 0; background: var(--bg); z-index: 80; display: none; align-items: center; justify-content: center; padding: 20px; }
+  .gate.open { display: flex; }
+  .gate form { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); padding: 26px; width: min(380px, 100%); }
+  .gate h2 { margin: 0 0 4px; font-size: 20px; }
+  .gate p { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
+  .gate input { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; margin-bottom: 10px; outline: none; }
+  .gate input:focus { border-color: var(--accent); }
+  .gate .err { color: var(--danger); font-size: 13px; min-height: 18px; margin-bottom: 6px; }
+  .gate button { width: 100%; padding: 10px; }
+</style>
+</head>
+<body>
+<div class="drop">Drop images or text files to add them</div>
+
+<div class="gate" id="gate">
+  <form id="gateForm">
+    <h2>📋 Clipboard</h2>
+    <p>Enter your clipboard password to sync on this device.</p>
+    <input id="gatePw" type="password" placeholder="Password" autocomplete="current-password" required>
+    <div class="err" id="gateErr"></div>
+    <button class="primary" type="submit">Unlock</button>
+  </form>
+</div>
+
+<div class="wrap">
+  <header>
+    <h1>📋 Clipboard<span>synced across your devices</span></h1>
+    <div class="hdr-actions">
+      <span class="sync" id="sync"><i></i><b style="font-weight:400">Synced</b></span>
+      <button id="themeBtn" class="ghost" title="Toggle theme">◐</button>
+      <button id="lockBtn" class="ghost" title="Forget password on this device">Lock</button>
+    </div>
+  </header>
+
+  <div class="composer">
+    <textarea id="input" placeholder="Type or paste text here — or press Ctrl/⌘+V anywhere on the page to paste an image or text…"></textarea>
+    <div class="composer-row">
+      <span class="hint"><kbd>Ctrl/⌘</kbd>+<kbd>Enter</kbd> to save · drag &amp; drop images anywhere</span>
+      <button id="fileBtn">Add images…</button>
+      <button id="pasteBtn" title="Read from your system clipboard">Paste from clipboard</button>
+      <button id="saveBtn" class="primary">Save</button>
+    </div>
+    <input id="file" type="file" accept="image/*" multiple hidden>
+  </div>
+
+  <div class="toolbar">
+    <input id="search" type="search" placeholder="Search text…">
+    <span class="count" id="count"></span>
+    <button id="refreshBtn" class="sm">Refresh</button>
+    <button id="clearBtn" class="sm danger">Clear all</button>
+  </div>
+
+  <div id="list" class="grid"></div>
+  <div id="empty" class="empty" hidden>
+    <b>Nothing here yet</b>
+    Paste some text or an image with <kbd>Ctrl/⌘</kbd>+<kbd>V</kbd>, or drop a file onto this page.
+  </div>
+
+  <footer>Items sync through your own Vercel Blob storage and update every few seconds. Images over ~4 MB are shrunk automatically.</footer>
+</div>
+
+<div class="lightbox" id="lightbox"><img alt=""></div>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  'use strict';
+  const $ = (s) => document.querySelector(s);
+  const KEY_STORE = 'clip-password';
+  const MAX_BYTES = 4 * 1024 * 1024;
+  let password = '';
+  try { password = localStorage.getItem(KEY_STORE) || ''; } catch {}
+
+  /* ---------- UI helpers ---------- */
+  const toastEl = $('#toast'); let toastTimer;
+  function toast(msg) {
+    toastEl.textContent = msg; toastEl.classList.add('show');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+  }
+  const syncEl = $('#sync');
+  function setSync(state, label) {
+    syncEl.className = 'sync' + (state ? ' ' + state : '');
+    syncEl.querySelector('b').textContent = label;
+  }
+  function timeAgo(ts) {
+    const s = Math.floor((Date.now() - ts) / 1000);
+    if (s < 60) return 'just now';
+    if (s < 3600) return Math.floor(s / 60) + ' min ago';
+    if (s < 86400) return Math.floor(s / 3600) + ' h ago';
+    return new Date(ts).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+
+  /* ---------- API ---------- */
+  async function api(query, opts = {}) {
+    const r = await fetch('/api/items' + query, {
+      ...opts,
+      headers: { ...(opts.headers || {}), 'x-clipboard-key': encodeURIComponent(password) },
+    });
+    if (r.status === 401) { openGate(password ? 'Wrong password' : ''); throw new Error('auth'); }
+    if (!r.ok) {
+      let m = 'Request failed (' + r.status + ')';
+      try { m = (await r.json()).error || m; } catch {}
+      throw new Error(m);
+    }
+    return r;
+  }
+
+  /* ---------- gate ---------- */
+  const gate = $('#gate');
+  function openGate(err) {
+    gate.classList.add('open'); $('#gateErr').textContent = err || ''; $('#gatePw').focus();
+  }
+  $('#gateForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    password = $('#gatePw').value;
+    try {
+      await api('');
+      try { localStorage.setItem(KEY_STORE, password); } catch {}
+      gate.classList.remove('open'); $('#gatePw').value = '';
+      refresh(true);
+    } catch (err) {
+      if (err.message !== 'auth') $('#gateErr').textContent = err.message;
+    }
+  });
+  $('#lockBtn').addEventListener('click', () => {
+    try { localStorage.removeItem(KEY_STORE); } catch {}
+    password = ''; items = []; sig = ''; render(); openGate('');
+  });
+
+  /* ---------- state ---------- */
+  let items = [];
+  const texts = new Map(); // url -> string
+  let sig = '';
+
+  async function refresh(force) {
+    if (!password) return;
+    try {
+      const { items: fresh } = await (await api('')).json();
+      await Promise.all(fresh.filter((i) => i.type === 'text' && !texts.has(i.url)).map(async (i) => {
+        try { texts.set(i.url, await (await fetch(i.url)).text()); } catch { texts.set(i.url, '(could not load)'); }
+      }));
+      const newSig = fresh.map((i) => i.id).join('|');
+      items = fresh;
+      if (force || newSig !== sig) { sig = newSig; render(); }
+      setSync('', 'Synced');
+    } catch (e) {
+      if (e.message !== 'auth') setSync('err', 'Offline');
+    }
+  }
+
+  /* ---------- adding ---------- */
+  async function shrink(blob) {
+    if (blob.size <= MAX_BYTES || blob.type === 'image/gif' || blob.type === 'image/svg+xml') return blob;
+    const bmp = await createImageBitmap(blob);
+    let scale = Math.min(1, 2400 / Math.max(bmp.width, bmp.height));
+    for (let q = 0.88; q > 0.3; q -= 0.12, scale *= 0.85) {
+      const c = document.createElement('canvas');
+      c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+      const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(bmp, 0, 0, c.width, c.height);
+      const out = await new Promise((r) => c.toBlob(r, 'image/jpeg', q));
+      if (out && out.size <= MAX_BYTES) return out;
+    }
+    throw new Error('Image is too large');
+  }
+
+  async function addText(text) {
+    text = (text || '').replace(/\s+$/, '');
+    if (!text.trim()) return false;
+    if (new Blob([text]).size > MAX_BYTES) { toast('Text is too long'); return false; }
+    setSync('busy', 'Saving…');
+    await api('?type=text', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: text });
+    return true;
+  }
+  async function addImage(blob, name) {
+    setSync('busy', 'Uploading…');
+    blob = await shrink(blob);
+    await api('?type=image&name=' + encodeURIComponent(name || 'image'), {
+      method: 'POST', headers: { 'content-type': blob.type || 'image/png' }, body: blob,
+    });
+  }
+  async function addFiles(files) {
+    let n = 0;
+    try {
+      for (const f of files) {
+        if (f.type.startsWith('image/')) { await addImage(f, f.name); n++; }
+        else if (f.type.startsWith('text/') || /\.(txt|md|json|csv|log)$/i.test(f.name)) { if (await addText(await f.text())) n++; }
+      }
+    } catch (e) { if (e.message !== 'auth') toast(e.message); }
+    if (n) { toast(n === 1 ? 'Added' : `Added ${n} items`); await refresh(); } else setSync('', 'Synced');
+  }
+
+  /* ---------- clipboard in/out ---------- */
+  async function toPng(blob) {
+    if (blob.type === 'image/png') return blob;
+    const bmp = await createImageBitmap(blob);
+    const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+    c.getContext('2d').drawImage(bmp, 0, 0);
+    return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('convert failed'))), 'image/png'));
+  }
+  async function copyItem(it) {
+    try {
+      if (it.type === 'text') await navigator.clipboard.writeText(texts.get(it.url) || '');
+      else {
+        // Safari requires the ClipboardItem to be created synchronously with a promise
+        const pngPromise = fetch(it.url).then((r) => r.blob()).then(toPng);
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngPromise })]);
+      }
+      toast('Copied to clipboard');
+    } catch { toast('Copy blocked by browser — try Save instead'); }
+  }
+  async function pasteFromSystem() {
+    try {
+      if (navigator.clipboard.read) {
+        let added = 0;
+        for (const ci of await navigator.clipboard.read()) {
+          const imgType = ci.types.find((t) => t.startsWith('image/'));
+          if (imgType) { await addImage(await ci.getType(imgType), 'pasted-image'); added++; }
+          else if (ci.types.includes('text/plain')) { if (await addText(await (await ci.getType('text/plain')).text())) added++; }
+        }
+        if (added) { toast('Pasted'); await refresh(); } else toast('Clipboard is empty');
+      } else if (await addText(await navigator.clipboard.readText())) { toast('Pasted'); await refresh(); }
+    } catch (e) { if (e.message !== 'auth') toast(e.name === 'NotAllowedError' ? 'Permission denied — press Ctrl/⌘+V instead' : e.message); }
+    setSync('', 'Synced');
+  }
+
+  document.addEventListener('paste', async (e) => {
+    if (gate.classList.contains('open')) return;
+    const cd = e.clipboardData; if (!cd) return;
+    const imgs = [...cd.files].filter((f) => f.type.startsWith('image/'));
+    if (imgs.length) {
+      e.preventDefault();
+      await addFiles(imgs.map((f) => (f.name ? f : new File([f], 'pasted-image', { type: f.type }))));
+      return;
+    }
+    const tag = (e.target.tagName || '').toLowerCase();
+    if (tag === 'textarea' || tag === 'input') return;
+    const text = cd.getData('text/plain');
+    if (text) {
+      e.preventDefault();
+      try { if (await addText(text)) { toast('Text added'); await refresh(); } } catch (err) { if (err.message !== 'auth') toast(err.message); }
+      setSync('', 'Synced');
+    }
+  });
+
+  /* ---------- drag & drop ---------- */
+  let dragDepth = 0;
+  window.addEventListener('dragenter', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { dragDepth++; document.body.classList.add('dragging'); } });
+  window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); } });
+  window.addEventListener('dragover', (e) => e.preventDefault());
+  window.addEventListener('drop', async (e) => {
+    e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging');
+    if (e.dataTransfer.files.length) await addFiles(e.dataTransfer.files);
+    else {
+      const t = e.dataTransfer.getData('text/plain');
+      try { if (t && await addText(t)) { toast('Text added'); await refresh(); } } catch (err) { if (err.message !== 'auth') toast(err.message); }
+      setSync('', 'Synced');
+    }
+  });
+
+  /* ---------- rendering ---------- */
+  const list = $('#list'), emptyEl = $('#empty'), countEl = $('#count');
+
+  function linkify(text, parent) {
+    const re = /(https?:\/\/[^\s<>"']+)/g; let last = 0, m;
+    while ((m = re.exec(text))) {
+      if (m.index > last) parent.append(text.slice(last, m.index));
+      let url = m[1], trail = ''; const t = url.match(/[.,;:!?)\]]+$/);
+      if (t) { trail = t[0]; url = url.slice(0, -trail.length); }
+      const a = document.createElement('a'); a.href = url; a.textContent = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      parent.append(a); if (trail) parent.append(trail);
+      last = m.index + m[0].length;
+    }
+    if (last < text.length) parent.append(text.slice(last));
+  }
+  function btn(label, cls, fn, title) {
+    const b = document.createElement('button'); b.className = 'sm ' + (cls || ''); b.textContent = label;
+    if (title) b.title = title; b.addEventListener('click', fn); return b;
+  }
+  async function removeItems(urls) {
+    try { await api('', { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ urls }) }); }
+    catch (e) { if (e.message !== 'auth') toast(e.message); }
+    await refresh();
+  }
+  async function downloadImage(it) {
+    const blob = await (await fetch(it.url)).blob();
+    const ext = (blob.type.split('/')[1] || 'png').replace('jpeg', 'jpg').replace('svg+xml', 'svg');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `image-${it.created}.${ext}`;
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+
+  function render() {
+    const q = $('#search').value.trim().toLowerCase();
+    const shown = q ? items.filter((it) => it.type === 'text' && (texts.get(it.url) || '').toLowerCase().includes(q)) : items;
+    list.replaceChildren();
+    emptyEl.hidden = items.length !== 0;
+    countEl.textContent = items.length ? (q ? `${shown.length} of ${items.length}` : `${items.length} item${items.length > 1 ? 's' : ''}`) : '';
+
+    for (const it of shown) {
+      const card = document.createElement('div'); card.className = 'card';
+      if (it.type === 'text') {
+        const body = document.createElement('div'); body.className = 'body';
+        linkify(texts.get(it.url) || '', body); card.append(body);
+      } else {
+        const img = document.createElement('img'); img.src = it.url; img.alt = 'image'; img.loading = 'lazy';
+        img.addEventListener('click', () => { lb.querySelector('img').src = it.url; lb.classList.add('open'); });
+        card.append(img);
+      }
+      const meta = document.createElement('div'); meta.className = 'meta';
+      const when = document.createElement('span'); when.className = 'when'; when.textContent = timeAgo(it.created);
+      meta.append(when, btn('Copy', 'primary', () => copyItem(it)));
+      if (it.type === 'image') meta.append(btn('Save', '', () => downloadImage(it)));
+      else meta.append(btn('Edit', '', async () => {
+        $('#input').value = texts.get(it.url) || ''; $('#input').focus(); editing = it.url; toast('Editing — press Save to update');
+      }));
+      meta.append(btn('✕', 'danger', () => removeItems([it.url]), 'Delete'));
+      card.append(meta); list.append(card);
+    }
+  }
+
+  /* ---------- lightbox ---------- */
+  const lb = $('#lightbox');
+  lb.addEventListener('click', () => lb.classList.remove('open'));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') lb.classList.remove('open'); });
+
+  /* ---------- composer ---------- */
+  const input = $('#input'); let editing = null;
+  async function saveInput() {
+    const text = input.value;
+    if (!text.trim()) { toast('Nothing to save'); return; }
+    try {
+      if (await addText(text)) {
+        if (editing) { const old = editing; editing = null; await api('', { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ urls: [old] }) }); }
+        input.value = ''; toast('Saved'); await refresh();
+      }
+    } catch (e) { if (e.message !== 'auth') { toast(e.message); setSync('err', 'Error'); } }
+  }
+  $('#saveBtn').addEventListener('click', saveInput);
+  input.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); saveInput(); } });
+  $('#pasteBtn').addEventListener('click', pasteFromSystem);
+  $('#fileBtn').addEventListener('click', () => $('#file').click());
+  $('#file').addEventListener('change', async (e) => { await addFiles(e.target.files); e.target.value = ''; });
+  $('#search').addEventListener('input', render);
+  $('#refreshBtn').addEventListener('click', () => refresh(true));
+  $('#clearBtn').addEventListener('click', async () => {
+    if (!items.length) return;
+    if (confirm('Delete ALL items on every device? This cannot be undone.')) { await removeItems(items.map((i) => i.url)); toast('Cleared'); }
+  });
+
+  /* ---------- theme ---------- */
+  const root = document.documentElement;
+  let saved = null; try { saved = localStorage.getItem('clip-theme'); } catch {}
+  root.dataset.theme = (saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+  $('#themeBtn').addEventListener('click', () => {
+    const next = root.dataset.theme === 'dark' ? 'light' : 'dark'; root.dataset.theme = next;
+    try { localStorage.setItem('clip-theme', next); } catch {}
+  });
+
+  /* ---------- boot + polling ---------- */
+  if (password) refresh(true); else openGate('');
+  setInterval(() => { if (!document.hidden && password) refresh(); }, 5000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+  window.addEventListener('focus', () => refresh());
+})();
+</script>
+</body>
+</html>
